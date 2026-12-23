@@ -43,6 +43,8 @@ jobs:
       - name: Replace old files with new site files on PR branch
         env:
           BRANCH_NAME: ${{ inputs.branch_name || 'redesign/copper-site' }}
+          GH_TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
+          SITE_SYNC_TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
         run: |
           cd target-site
           git config user.name "github-actions[bot]"
@@ -65,6 +67,7 @@ jobs:
             echo "HAS_CHANGES=false" >> "$GITHUB_ENV"
           else
             git commit -m "Redesign Copper Linux website with Vite, React, and verified repo data"
+            git remote set-url origin "https://x-access-token:${SITE_SYNC_TOKEN}@github.com/12hrformat/copperlinux-site.git"
             git push --force-with-lease -u origin "$BRANCH_NAME"
             echo "HAS_CHANGES=true" >> "$GITHUB_ENV"
           fi
