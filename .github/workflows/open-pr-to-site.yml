@@ -1,0 +1,107 @@
+name: Open PR to copperlinux-site
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: Branch to create/update in 12hrformat/copperlinux-site
+        required: false
+        default: redesign/copper-site
+      pr_title:
+        description: Pull request title
+        required: false
+        default: "Complete Copper Linux website redesign"
+
+permissions:
+  contents: read
+
+jobs:
+  sync-and-open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out new site files
+        uses: actions/checkout@v4
+        with:
+          path: source-site
+
+      - name: Validate SITE_SYNC_TOKEN secret
+        env:
+          SITE_SYNC_TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
+        run: |
+          if [ -z "$SITE_SYNC_TOKEN" ]; then
+            echo "::error::Missing repository secret SITE_SYNC_TOKEN. Create a fine-grained PAT with Contents (Read and write) and Pull requests (Read and write) access to 12hrformat/copperlinux-site, then add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Clone target repository (copperlinux-site)
+        env:
+          GH_TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
+        run: |
+          gh auth setup-git
+          git clone https://github.com/12hrformat/copperlinux-site.git target-site
+
+      - name: Replace old files with new site files on PR branch
+        env:
+          BRANCH_NAME: ${{ inputs.branch_name || 'redesign/copper-site' }}
+        run: |
+          cd target-site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH_NAME" origin/main
+
+          # Replace all files cleanly while keeping .git history and excluding
+          # this one-off sync workflow from being copied into copperlinux-site.
+          rsync -av --delete \
+            --exclude='.git' \
+            --exclude='.github/workflows/open-pr-to-site.yml' \
+            --exclude='node_modules' \
+            --exclude='dist' \
+            ../source-site/ ./
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No file changes detected compared to target branch."
+            echo "HAS_CHANGES=false" >> "$GITHUB_ENV"
+          else
+            git commit -m "Redesign Copper Linux website with Vite, React, and verified repo data"
+            git push --force-with-lease -u origin "$BRANCH_NAME"
+            echo "HAS_CHANGES=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Open or update pull request
+        if: env.HAS_CHANGES == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SITE_SYNC_TOKEN }}
+          BRANCH_NAME: ${{ inputs.branch_name || 'redesign/copper-site' }}
+          PR_TITLE: ${{ inputs.pr_title || 'Complete Copper Linux website redesign' }}
+        run: |
+          EXISTING_PR=$(gh pr list \
+            --repo 12hrformat/copperlinux-site \
+            --head "$BRANCH_NAME" \
+            --state open \
+            --json number \
+            --jq '.[0].number // empty')
+
+          if [ -n "$EXISTING_PR" ]; then
+            echo "Updated existing PR #$EXISTING_PR in 12hrformat/copperlinux-site"
+          else
+            cat > /tmp/pr_body.md <<'PRBODY'
+          ## Summary
+          Replaces the legacy site files with the redesigned Copper Linux website built with React, TypeScript, Vite, and Tailwind CSS.
+
+          - Preserves `https://12hrformat.github.io/copperlinux-site/` URLs, canonical tags, `sitemap.xml`, `robots.txt`, `404.html`, and Google Search Console verification (`google2277299480af3b9b.html`).
+          - Includes the optimized animated Copper logo (`public/assets/liquid-logo.mp4`), official brand marks, and real Niri / Hyprland captures.
+          - Updates technical documentation, Ingot package index (274 verified packages across 6 categories), desktop launchers, and system architecture details directly from `12hrformat/copperlinux` and `12hrformat/copper-ingot-repo`.
+          - Adds `.github/workflows/deploy-pages.yml` to build and deploy automatically to GitHub Pages with `VITE_BASE_PATH=/copperlinux-site/`.
+
+          ## After merging
+          Enable GitHub Pages from **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+          PRBODY
+            gh pr create \
+              --repo 12hrformat/copperlinux-site \
+              --base main \
+              --head "$BRANCH_NAME" \
+              --title "$PR_TITLE" \
+              --body-file /tmp/pr_body.md
+          fi

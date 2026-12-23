@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { assetUrl } from '../lib/assets';
 
 interface LiquidLogoVideoProps {
   caption?: string;
@@ -43,7 +44,7 @@ export function LiquidLogoVideo({ caption }: LiquidLogoVideoProps) {
           aria-label="Animated Copper Linux logo"
           className="relative h-full w-full bg-[#000000] object-cover"
         >
-          <source src="/assets/liquid-logo.mp4" type="video/mp4" />
+          <source src={assetUrl('/assets/liquid-logo.mp4')} type="video/mp4" />
         </video>
       </div>
       {caption && (
